@@ -1,0 +1,638 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>ZTap-Arena — Original + Requested Features</title>
+<style>
+  html,body{margin:0;height:100%;background:#06080f;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#e6f0ff}
+  canvas{display:block;width:100vw;height:100vh;touch-action:none;cursor:crosshair}
+  .nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:12px;justify-content:center;align-items:center;
+      padding:10px 12px 18px;background:linear-gradient(180deg,rgba(6,8,15,0),rgba(6,8,15,.85));z-index:10;transition:transform .25s ease, opacity .25s ease;}
+  .nav.hide{transform:translateY(100%);opacity:0;pointer-events:none}
+  .btn{border:1px solid #294566;border-radius:10px;padding:10px 14px;background:rgba(24,34,52,.65);color:#dff0ff;font-weight:600}
+  .start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(6,8,15,.92);z-index:20;text-align:center;padding:24px;}
+  .start h1{margin:0 0 10px 0;font-size:22px}
+  .topbanner{position:fixed;left:50%;top:8px;transform:translateX(-50%);background:#0f1a2e;border:1px solid #2a4362;border-radius:10px;padding:6px 10px;opacity:.95;z-index:15;transition:opacity .4s, transform .4s}
+  .topbanner.hide{opacity:0;transform:translateX(-50%) translateY(-8px)}
+  .modal{position:fixed;inset:0;background:rgba(6,8,15,.86);display:none;z-index:50;align-items:center;justify-content:center}
+  .modal.show{display:flex}
+  .panel{width:min(720px,94vw);max-height:88vh;overflow:auto;background:#0e1526;border:1px solid #2a4362;border-radius:12px;padding:14px 16px}
+  .panel h2{margin:4px 0 12px;font-size:18px}
+  .close{float:right}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+  .seg{display:flex;border:1px solid #2a4362;border-radius:10px;overflow:hidden}
+  .seg button{background:#15223a;border:0;padding:8px 12px;color:#dff0ff}
+  .seg button.active{background:#1f3256}
+  .small{opacity:.8;font-size:12px}
+  .toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#182235;border:1px solid #294566;border-radius:10px;
+      padding:8px 12px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:60;}
+  .toast.show{opacity:1}
+  .badge{position:fixed;left:50%;top:20%;transform:translateX(-50%);padding:10px 14px;border:1px solid #6a9bd9;border-radius:10px;background:#132035;box-shadow:0 6px 40px rgba(46,115,255,.2);z-index:25;opacity:0;transition:opacity .25s}
+  .badge.show{opacity:1}
+</style>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <meta name="theme-color" content="#0a0f1e">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div class="nav" id="nav">
+  <button class="btn" data-action="options">Options</button>
+  <button class="btn" data-action="store">Store</button>
+  <button class="btn" data-action="leaderboard">Leaderboard</button>
+</div>
+<div class="start" id="start">
+  <h1>Drag or Tap to move</h1>
+  <p>(Tap to begin)</p>
+</div>
+<div id="tutorial" class="topbanner">Hint: Drag to move • Auto-fire • Grab power-ups</div>
+<div class="toast" id="toast">Saved</div>
+<div id="badge" class="badge"></div>
+
+<!-- Options Modal -->
+<div id="modalOptions" class="modal">
+  <div class="panel">
+    <button class="btn close" data-close="#modalOptions">Close</button>
+    <h2>Options</h2>
+    <div class="row">
+      <div>
+        <div class="small">Movement</div>
+        <div class="seg" id="segMove">
+          <button data-val="tap">Tap</button>
+          <button data-val="drag">Drag</button>
+          <button data-val="both" class="active">Both</button>
+        </div>
+      </div>
+      <div>
+        <div class="small">Aim</div>
+        <div class="seg" id="segAim">
+          <button data-val="nearest" class="active">Nearest</button>
+          <button data-val="facing">Directional</button>
+        </div>
+      </div>
+      <div>
+        <div class="small">Audio</div>
+        <div class="seg" id="segAudio">
+          <button data-val="on" class="active">Sound On</button>
+          <button data-val="off">Mute</button>
+        </div>
+      </div>
+    </div>
+    <div class="row small">Settings save automatically.</div>
+  </div>
+</div>
+
+<script>
+window.__BUILD_ID='spacev3-112-1756614211';
+
+// ===== Canvas setup (from your original) =====
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha:false });
+const isMobile = /Mobi|Android|iPhone/i.test(navigator.userAgent);
+let W=1,H=1,DPR=1,UIS=1;
+function resize(){
+  const vw = Math.max(1, document.documentElement.clientWidth || innerWidth || 320);
+  const vh = Math.max(1, document.documentElement.clientHeight || innerHeight || 240);
+  DPR = isMobile ? Math.min(2, (window.devicePixelRatio||1)) : (window.devicePixelRatio||1);
+  W = (vw*DPR)|0; H = (vh*DPR)|0; canvas.width=W; canvas.height=H; canvas.style.width=vw+'px'; canvas.style.height=vh+'px';
+  UIS = Math.min(1, Math.max(0.8, Math.min(vw,vh)/720));
+  initBackdrop();
+}
+addEventListener('resize', resize, {passive:true});
+function showError(msg){ try{ ctx.setTransform(1,0,0,1,0,0); ctx.fillStyle='#220'; ctx.fillRect(0,0,W,H); ctx.fillStyle='#fbb'; ctx.fillText('⚠ '+String(msg).slice(0,200), 10*DPR, 20*DPR);}catch(_){} }
+addEventListener('error',e=>showError(e.message||e.error));
+addEventListener('unhandledrejection',e=>showError(e.reason));
+
+// ===== Persistent settings and save =====
+const storageJSON=(k,v)=>(v===undefined?JSON.parse(localStorage.getItem(k)||'null'):localStorage.setItem(k,JSON.stringify(v)));
+const settings = { movement:'both', aim:'nearest', muted:false, ...(storageJSON('zt_opt')||{}) };
+function saveSettings(){ storageJSON('zt_opt', settings); }
+const savedBest = +localStorage.getItem('zt_best')||0;
+const savedCur  = +localStorage.getItem('zt_cur')||0;
+const savedMil  = storageJSON('zt_milestones') || {};
+let bestScore = savedBest;
+let accountCurrency = savedCur;
+
+// ===== UI elements =====
+const nav = document.getElementById('nav');
+const tutorial = document.getElementById('tutorial');
+const startOverlay = document.getElementById('start');
+const toast = document.getElementById('toast');
+const badge = document.getElementById('badge');
+function showToast(msg){ toast.textContent = msg; toast.classList.add('show'); setTimeout(()=>toast.classList.remove('show'), 900); }
+function showBadge(text){ badge.textContent = text; badge.classList.add('show'); setTimeout(()=>badge.classList.remove('show'), 1500); }
+let navHid=false, tutHid=false;
+
+// ===== Options Modal bind =====
+function openModal(sel){ document.querySelector(sel).classList.add('show'); state.paused = true; }
+function closeModal(sel){ document.querySelector(sel).classList.remove('show'); state.paused = false; }
+document.querySelectorAll('.close').forEach(btn=>btn.addEventListener('click', ()=> closeModal(btn.getAttribute('data-close')) ));
+nav.addEventListener('click', (e)=>{
+  const btn = e.target.closest('button'); if(!btn) return;
+  if (btn.dataset.action==='options') openModal('#modalOptions');
+  if (btn.dataset.action==='store') showToast('Store (future)');
+  if (btn.dataset.action==='leaderboard') showToast('Leaderboard (future)');
+});
+function bindSeg(id, key, onVal){
+  const seg = document.getElementById(id);
+  seg.querySelectorAll('button').forEach(b=>{
+    if (String(b.dataset.val)===String(settings[key])) b.classList.add('active');
+    b.addEventListener('click', ()=>{
+      seg.querySelectorAll('button').forEach(x=>x.classList.remove('active'));
+      b.classList.add('active'); settings[key] = b.dataset.val;
+      if (key==='muted') settings.muted = (b.dataset.val==='off');
+      saveSettings(); showToast('Saved');
+      if (onVal) onVal(settings[key]);
+    });
+  });
+}
+bindSeg('segMove','movement');
+bindSeg('segAim','aim');
+bindSeg('segAudio','muted', v=>{});
+
+// ===== Game state (mostly your original) =====
+const state={
+  time:0, shake:0, hitstop:0,
+  score:0, displayScore:0, scorePulse:0,
+  lives:3, wave:1, gameOver:false, paused:false,
+  enemies:[], bullets:[], enemyShots:[],
+  stars:[], nebula:[], galaxies:[], comets:[],
+  trails:[], ripples:[], floaters:[], particles:[], powerups:[],
+  lastSpawn:0, spawnDelay:650, waveTarget:12, spawned:0,
+  lastShot:0, shootDelay:380,
+  activePointers:new Set(), lastTapTime:0, lastTapX:0, lastTapY:0,
+  bombs:1, invuln:0,
+  spreadLevel:0, hasteTimer:0,
+  mult:1, multTimer:0, multCap:3, geomCapReached:false,
+  banner:{text:'',t:0},
+  joy:{ active:false, ox:0, oy:0, x:0, y:0, a:0, t:0 },
+  cometTimer: 0, bgPulse: 0, deathFX:0, multi:{lastKillAt:0,count:0,window:900},
+  // New: currency + milestones + no-death bonus
+  coins:[], runCurrency:0, waveStartLives:3, lastWaveAt:0,
+  milestones:[5000,10000,20000,50000,100000].map(v=>({score:v, claimed: !!savedMil[v]})),
+  bestPaceShown:false
+};
+const player={ x:0,y:0, tx:0,ty:0, r:16, speed:0.38, color:'#00ffcc' };
+
+// ===== Utils (from your original) =====
+const rand=(a,b)=>a+Math.random()*(b-a);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const segHitsCircle=(x1,y1,x2,y2,cx,cy,r)=>{ const dx=x2-x1, dy=y2-y1; const a=dx*dx+dy*dy; if(a===0){ return Math.hypot(cx-x1, cy-y1) <= r; } let t=((cx-x1)*dx + (cy-y1)*dy)/a; if(t<0) t=0; else if(t>1) t=1; const px=x1 + dx*t, py=y1 + dy*t; return Math.hypot(px-cx,py-cy) <= r; };
+function drawStar(x,y,points,outerR,innerR,rot){ ctx.beginPath(); rot=rot||-Math.PI/2; const step=Math.PI/points; for(let i=0;i<points*2;i++){ const r=(i%2===0? outerR:innerR); const a=rot+i*step; const sx=x+Math.cos(a)*r, sy=y+Math.sin(a)*r; i?ctx.lineTo(sx,sy):ctx.moveTo(sx,sy);} ctx.closePath(); }
+
+// ===== Backdrop init/draw: use your functions unchanged =====
+
+// (Copying your original backdrop/galaxy/comet code verbatim)
+
+function initBackdrop(){
+  const starCount=Math.max(90,Math.floor((W*H)/11000)); const stars=[];
+  for(let i=0;i<starCount;i++) stars.push({x:Math.random()*W,y:Math.random()*H,z:Math.random()<0.6?0.5:1,tw:Math.random()*6});
+  state.stars=stars;
+  const N = [];
+  const base = [
+    {x:W*0.30,y:H*0.35,r:120*DPR,color:'rgba(100,160,255,0.10)'} ,
+    {x:W*0.72,y:H*0.62,r:160*DPR,color:'rgba(100,160,255,0.08)'} ,
+  ];
+  const extra = [
+    {x:W*rand(0.2,0.4), y:H*rand(0.2,0.5), r:rand(90,150)*DPR, color:'rgba(190,110,255,0.16)'},
+    {x:W*rand(0.6,0.85), y:H*rand(0.45,0.8), r:rand(120,180)*DPR, color:'rgba(255,170,90,0.14)'},
+    {x:W*rand(0.35,0.65), y:H*rand(0.15,0.4), r:rand(100,160)*DPR, color:'rgba(90,230,220,0.16)'}
+  ];
+  [...base, ...extra].forEach((n,i)=>{ N.push({x:n.x,y:n.y,r:n.r,baseR:n.r, color:n.color, phase:rand(0,Math.PI*2), speed:rand(0.0007,0.0012)}); });
+  state.nebula = N;
+  const G=[];
+  const makeGalaxy=(z)=>({
+    x: rand(W*0.15, W*0.85), y: rand(H*0.15, H*0.85),
+    z, rot: rand(0,Math.PI*2), rotSpeed: rand(0.0002,0.0005),
+    rx: rand(160,260)*DPR, ry: rand(80,160)*DPR,
+    hue: rand(180,330)
+  });
+  G.push(makeGalaxy(0.35)); G.push(makeGalaxy(0.6));
+  state.galaxies = G;
+  state.cometTimer = rand(12000, 22000);
+}
+function waveGradient(){ return ['#0b1020','#05070a']; }
+function drawBackground(){
+  const pulse = Math.max(0, state.bgPulse||0); const boost = 1 + 0.5*pulse;
+  const [c0,c1] = waveGradient();
+  const g=ctx.createRadialGradient(W/2,H/2,0,W/2,H/2,Math.max(W,H)/1.05);
+  g.addColorStop(0, c0);
+  g.addColorStop(0.55, '#0f1730');
+  g.addColorStop(1, c1);
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  ctx.save();
+  for(const gal of state.galaxies){
+    const parx=(player.x-W/2)*0.00025*(gal.z*60), pary=(player.y-H/2)*0.00025*(gal.z*60);
+    const x=((gal.x + parx) % W + W)%W, y=((gal.y + pary) % H + H)%H;
+    ctx.save(); ctx.translate(x,y); ctx.rotate(gal.rot);
+    ctx.scale(gal.rx, gal.ry);
+    const rg=ctx.createRadialGradient(0,0,0,0,0,1);
+    const h=gal.hue;
+    rg.addColorStop(0, `hsla(${h},80%,70%,${0.12*boost})`);
+    rg.addColorStop(0.4, `hsla(${(h+40)%360},90%,60%,${0.09*boost})`);
+    rg.addColorStop(1, 'hsla(0,0%,0%,0)');
+    ctx.fillStyle=rg; ctx.beginPath(); ctx.arc(0,0,1,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+  ctx.save(); ctx.globalCompositeOperation='lighter';
+  for(let i=0;i<state.nebula.length;i++){
+    const n=state.nebula[i];
+    const r = n.baseR * (1.1 + 0.2*Math.sin((state.time*n.speed)+n.phase));
+    const grd=ctx.createRadialGradient(n.x,n.y,0,n.x,n.y,r);
+    grd.addColorStop(0, n.color);
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle=grd; ctx.beginPath(); ctx.arc(n.x,n.y,r*1.15,0,Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+  ctx.save(); ctx.globalAlpha=0.98; for(const s of state.stars){ const r=(s.z===1?1.9:1.1)*DPR; ctx.beginPath(); ctx.arc(s.x,s.y,r,0,Math.PI*2); ctx.fillStyle=s.z===1?'#20508a':'#153252'; ctx.fill(); if((s.tw%6)<0.26){ ctx.beginPath(); ctx.arc(s.x,s.y,r*1.7,0,Math.PI*2); ctx.globalAlpha=0.18; ctx.fillStyle='#8bd0ff'; ctx.fill(); ctx.globalAlpha=0.98; } } ctx.restore();
+  const cell=Math.max(28,40*DPR*UIS); ctx.globalAlpha=0.12; ctx.beginPath(); const t2=state.time*0.00025; for(let x=((t2*60)%cell)-cell; x<W; x+=cell){ ctx.moveTo(x,0); ctx.lineTo(x,H);} for(let y=((t2*40)%cell)-cell; y<H; y+=cell){ ctx.moveTo(0,y); ctx.lineTo(W,y);} ctx.strokeStyle='#0e1a2c'; ctx.lineWidth=1; ctx.stroke(); ctx.globalAlpha=1;
+  ctx.save();
+  for(const c of state.comets){
+    ctx.globalCompositeOperation='lighter';
+    const trail = Math.max(10*DPR, c.len*0.6);
+    const ang = Math.atan2(c.vy, c.vx);
+    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(ang);
+    const cg = ctx.createLinearGradient(-trail,0,0,0);
+    cg.addColorStop(0, 'rgba(124,195,255,0)');
+    cg.addColorStop(1, 'rgba(124,195,255,0.9)');
+    ctx.fillStyle=cg; ctx.beginPath(); ctx.ellipse(-trail/2, 0, trail/2, 2*DPR, 0, 0, Math.PI*2); ctx.fill();
+    ctx.globalAlpha=1; ctx.beginPath(); ctx.arc(0,0, 2.2*DPR, 0, Math.PI*2); ctx.fillStyle='#e6f9ff'; ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// ===== Enemy spawns/AI — keep exactly your original =====
+function pickEnemyType(){ const w=state.wave, pool=[]; const push=(t,n)=>{for(let i=0;i<n;i++) pool.push(t)}; push('grunt',8); if(w>=2) push('weaver', Math.min(5, 1+Math.floor(w/2))); if(w>=3) push('charger',Math.min(3,Math.floor((w-2)/2))); if(w>=4) push('orbiter',Math.min(3,Math.floor((w-3)/2))); if(w>=5) push('shooter',Math.min(2,Math.floor((w-4)/2))); return pool[Math.floor(Math.random()*pool.length)]||'grunt'; }
+function spawnEnemy(forceType){ const m=24*DPR; const edge=(Math.random()*4)|0; let x,y; if(edge===0){x=rand(m,W-m);y=-m;} else if(edge===1){x=W+m;y=rand(m,H-m);} else if(edge===2){x=rand(m,W-m);y=H+m;} else {x=-m;y=rand(m,H-m);} let type=forceType||pickEnemyType(); if(!forceType && state.wave>=2 && (state.spawned % 3 === 0)) type='weaver'; const common={x,y,t:0, alive:true, type};
+  if(type==='grunt') state.enemies.push({...common,r:12*DPR,speed:rand(0.08,0.12)*DPR});
+  else if(type==='weaver') state.enemies.push({...common,r:11*DPR,speed:rand(0.08,0.11)*DPR,sway:rand(0.003,0.006),phase:rand(0,Math.PI*2),tail:[]});
+  else if(type==='orbiter') state.enemies.push({...common,r:12*DPR,angle:rand(0,Math.PI*2),radius:rand(70,110)*DPR});
+  else if(type==='charger') state.enemies.push({...common,r:12*DPR,speed:0.09*DPR,phase:'aim',wind:320,vx:0,vy:0,dashSpeed:0.5*DPR});
+  else if(type==='shooter') state.enemies.push({...common,r:12*DPR,speed:0.06*DPR,desired:rand(160,220)*DPR,fireCD:rand(700,1000)});
+  state.spawned++;
+}
+function nextWave(){ state.wave++; state.waveTarget+=5; state.spawned=0; state.lastSpawn=0; state.spawnDelay=Math.max(260,state.spawnDelay*0.9); state.shootDelay=Math.max(300,state.shootDelay*0.96); dropBanner(`Wave ${state.wave}`); if(state.wave>=2){ spawnEnemy('weaver'); } state.cometTimer = Math.min(state.cometTimer, 800);
+  // New: award no-death bonus if no life lost since last wave start
+  if (state.lives === state.waveStartLives){ const pts = Math.floor(150 * state.mult); state.score += pts; addFloater(W/2,H*0.25,'No-Death +'+pts); state.runCurrency += 1; }
+  state.waveStartLives = state.lives;
+}
+
+// ===== FX & helpers (keep + add coins) =====
+function addFloater(x,y,text){ state.floaters.push({x,y,text,a:1,vy:-0.05*DPR}); }
+function addBurst(x,y,n=16,color){ for(let i=0;i<n;i++){ const a=Math.random()*Math.PI*2, s=(Math.random()*1.4+0.6)*DPR; state.particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,r:(Math.random()*2+1)*DPR,a:1,color:color||'#6bbcff'}); } }); } }
+function dropBanner(text){ state.banner.text=text; state.banner.t=1400; }
+function killImpact(x,y){ state.hitstop=Math.max(state.hitstop,60); state.ripples.push({x,y,r:10*DPR,max:100*DPR,a:0.9}); }
+function spawnPowerup(type,x,y){ state.powerups.push({type,x,y,t:0,r:11*DPR,a:1}); }
+
+function enemyColor(t){
+  if(t==='weaver') return '#ff7ad1';
+  if(t==='orbiter') return '#7affd1';
+  if(t==='charger') return '#ff6b6b';
+  if(t==='shooter') return '#6bffb0';
+  return '#7a4cff'; // grunt
+}
+
+function dropCoin(x,y,amount=1){ state.coins.push({x,y,r:8*DPR,glyph:'¤',color:'#ffd665',amount,vx:rand(-0.06,0.06)*DPR,vy:rand(-0.06,0.06)*DPR,life:10000}); }
+function coinTick(c,dt){ c.x+=c.vx*dt; c.y+=c.vy*dt; c.life-=dt; const dx=player.x-c.x, dy=player.y-c.y; const d=Math.hypot(dx,dy)||1; const pull = Math.max(0, 1 - d/(260*DPR)) * 0.28; c.vx += (dx/d)*pull; c.vy += (dy/d)*pull; }
+function collectCoin(c){ state.runCurrency += c.amount; addFloater(c.x, c.y-14, '+'+c.amount+' ¤'); }
+
+// ===== Combat (keep original; add pickup/coin behavior + PB pace) =====
+function getNearestEnemy(){ let best=Infinity, pick=null; for(const e of state.enemies){ if(!e.alive) continue; const d=Math.hypot(e.x-player.x,e.y-player.y); if(d<best){best=d; pick=e;} } return pick; }
+function shoot(now){
+  const haste= state.hasteTimer>0 ? 0.65 : 1;
+  if (settings.aim==='facing'){
+    // Aim where player is moving/touching
+    const dx = player.tx-player.x, dy = player.ty-player.y; if (dx*dx+dy*dy<1) return;
+    if(now-state.lastShot < state.shootDelay*haste) return;
+    const base=Math.atan2(dy,dx), speed=8*DPR; const level=state.spreadLevel;
+    const angles= level===0?[0]:(level===1?[-0.12,0,0.12]:[-0.21,-0.09,0,0.09,0.21]);
+    for(const off of angles){ const a=base+off; state.bullets.push({x:player.x,y:player.y, px:player.x,py:player.y, vx:Math.cos(a)*speed, vy:Math.sin(a)*speed, r:3*DPR, life:900}); }
+    state.lastShot=now;
+    return;
+  }
+  // nearest (your original)
+  if(now-state.lastShot < state.shootDelay*haste) return; const e=getNearestEnemy(); if(!e) return; const dx=e.x-player.x, dy=e.y-player.y; const base=Math.atan2(dy,dx), speed=8*DPR; const level=state.spreadLevel; const angles= level===0?[0]:(level===1?[-0.12,0,0.12]:[-0.21,-0.09,0,0.09,0.21]); for(const off of angles){ const a=base+off; state.bullets.push({x:player.x,y:player.y, px:player.x,py:player.y, vx:Math.cos(a)*speed, vy:Math.sin(a)*speed, r:3*DPR, life:900}); } state.lastShot=now;
+}
+function detonateBomb(){
+  if(state.bombs<=0||state.gameOver) return;
+  state.bombs--;
+  let killed = 0;
+  for(const e of state.enemies){
+    if(e.alive){
+      e.alive = false;
+      addBurst(e.x,e.y, (e.type==='charger'||e.type==='shooter'||e.type==='orbiter') ? 28 : 18);
+      state.score += 10*state.mult;
+      killed++;
+    }
+  }
+  state.enemyShots.length = 0;
+  state.shake += Math.min(24*DPR, 8*DPR + killed*0.7*DPR);
+  killImpact(player.x,player.y);
+  addFloater(player.x,player.y,'BOMB!');
+  state.bgPulse = 1.0;
+}
+
+// ===== Input (original; add nav/tutorial hide on first move) =====
+state.firstMovement=false;
+canvas.addEventListener('pointerdown',e=>{
+  if(state.gameOver){ boot(); return; }
+  state.activePointers.add(e.pointerId);
+  const rect=canvas.getBoundingClientRect(); const px=clamp((e.clientX-rect.left)*DPR,0,W); const py=clamp((e.clientY-rect.top)*DPR,0,H); player.tx=px; player.ty=py;
+  if(state.activePointers.size===1){ state.joy.active=true; state.joy.ox=px; state.joy.oy=py; state.joy.x=px; state.joy.y=py; state.joy.a=1; state.joy.t=0; }
+  if(state.activePointers.size>=2 && state.bombs>0){ detonateBomb(); return; }
+  const now=performance.now(); const dt=now-state.lastTapTime; const near=Math.hypot(px-state.lastTapX,py-state.lastTapY)<20*DPR; if(dt<300 && near && state.bombs>0){ detonateBomb(); }
+  state.lastTapTime=now; state.lastTapX=px; state.lastTapY=py;
+},{passive:true});
+canvas.addEventListener('pointermove',e=>{
+  const rect=canvas.getBoundingClientRect(); const px=clamp((e.clientX-rect.left)*DPR,0,W); const py=clamp((e.clientY-rect.top)*DPR,0,H);
+  if (!state.firstMovement){ nav.classList.add('hide'); tutorial.classList.add('hide'); state.firstMovement=true; }
+  if (settings.movement!=='tap' && state.activePointers.has(e.pointerId)){ player.tx=px; player.ty=py; state.joy.x=px; state.joy.y=py; state.joy.a=Math.min(1, state.joy.a + 0.02); }
+},{passive:true});
+canvas.addEventListener('pointerup',e=>{ state.activePointers.delete(e.pointerId); if(state.activePointers.size===0){ state.joy.active=false; }},{passive:true});
+canvas.addEventListener('pointercancel',e=>{ state.activePointers.delete(e.pointerId); if(state.activePointers.size===0){ state.joy.active=false; }},{passive:true});
+
+// ===== Update (original + minimal hooks) =====
+function update(dt,now){
+  if (state.paused) return;
+  const ts=(state.hitstop>0||state.gameOver)?0.25:1; state.hitstop=Math.max(0,state.hitstop-dt);
+  state.time += dt*ts;
+  if(state.mult>1){ state.multTimer=Math.max(0,state.multTimer-dt); if(state.multTimer<=0){ state.mult=1; }}
+  state.displayScore += (state.score-state.displayScore)*0.18;
+  state.invuln=Math.max(0,state.invuln-dt);
+  state.hasteTimer=Math.max(0,state.hasteTimer-dt);
+  state.joy.t += dt; state.joy.a = state.joy.active ? Math.min(1, state.joy.a + dt*0.004) : Math.max(0, state.joy.a - dt*0.0035);
+  state.bgPulse = Math.max(0, state.bgPulse - dt*0.0012);
+  state.deathFX = Math.max(0, state.deathFX - dt*0.0018);
+
+  if (!navHid && state.firstMovement){ nav.classList.add('hide'); navHid=true; }
+  if (!tutHid && state.firstMovement){ tutorial.classList.add('hide'); tutHid=true; }
+
+  for(const gal of state.galaxies){ gal.rot += gal.rotSpeed*dt; }
+  const ox=(player.x-W/2)*0.00025, oy=(player.y-H/2)*0.00025;
+  for(const s of state.stars){ s.x+=ox*(s.z===1?14:7); s.y+=oy*(s.z===1?14:7); if(s.x<0)s.x+=W; if(s.x>W)s.x-=W; if(s.y<0)s.y+=H; if(s.y>H)s.y-=H; s.tw+=dt*0.01; }
+  for(let i=0;i<state.nebula.length;i++){ const n=state.nebula[i]; n.x += Math.sin((state.time*0.0001)+i)*0.1*DPR; n.y += Math.cos((state.time*0.00008)+i)*0.08*DPR; }
+
+  // comets
+  state.cometTimer -= dt; if(state.cometTimer<=0){
+    const edge = (Math.random()*4)|0; let x,y,vx,vy; const speed = rand(0.25,0.45)*DPR; const angJitter = rand(-0.25,0.25);
+    if(edge===0){ x=-20*DPR; y=rand(0,H); const ang = 0+angJitter; vx=Math.cos(ang)*speed; vy=Math.sin(ang)*speed; }
+    else if(edge===1){ x=W+20*DPR; y=rand(0,H); const ang = Math.PI+angJitter; vx=Math.cos(ang)*speed; vy=Math.sin(ang)*speed; }
+    else if(edge===2){ x=rand(0,W); y=-20*DPR; const ang = Math.PI/2+angJitter; vx=Math.cos(ang)*speed; vy=Math.sin(ang)*speed; }
+    else { x=rand(0,W); y=H+20*DPR; const ang = -Math.PI/2+angJitter; vx=Math.cos(ang)*speed; vy=Math.sin(ang)*speed; }
+    (state.comets|| (state.comets=[])).push({x,y,vx,vy,life:rand(900,1400),len:rand(50,110)});
+    const base = rand(12000, 22000); const bonus = Math.max(0, 5000 - state.wave*400); state.cometTimer = Math.max(6000, base - bonus);
+  }
+  for(const c of state.comets){ c.x+=c.vx*dt; c.y+=c.vy*dt; c.life-=dt; }
+  state.comets = state.comets.filter(c=> c.life>0 && c.x>-50 && c.x<W+50 && c.y>-50 && c.y<H+50);
+
+  state.trails.push({x:player.x,y:player.y,r:player.r,a:0.5}); state.trails=state.trails.filter(t=>(t.a-=0.02)>0);
+  const dxp=player.tx-player.x, dyp=player.ty-player.y, lp=Math.hypot(dxp,dyp); if(lp>0.1){ const step=Math.min(lp,player.speed*dt*ts); player.x+=(dxp/lp)*step; player.y+=(dyp/lp)*step; }
+
+  state.lastSpawn+=dt*ts; if(state.spawned<state.waveTarget && state.lastSpawn>state.spawnDelay){ spawnEnemy(); state.lastSpawn=0; }
+
+  for(const e of state.enemies){ if(!e.alive) continue; e.px=e.x; e.py=e.y; e.t+=dt*ts;
+    if(e.type==='grunt'){ const dx=player.x-e.x, dy=player.y-e.y, l=Math.hypot(dx,dy)||1; e.x+=(dx/l)*e.speed*dt*ts; e.y+=(dy/l)*e.speed*dt*ts; }
+    else if(e.type==='weaver'){ const dx=player.x-e.x, dy=player.y-e.y, l=Math.hypot(dx,dy)||1; const nx=dx/l, ny=dy/l; const sx=-ny, sy=nx; const wiggle=Math.sin(e.t*e.sway+e.phase)*0.8; e.x+=(nx*e.speed+sx*e.speed*wiggle)*dt*ts; e.y+=(ny*e.speed+sy*e.speed*wiggle)*dt*ts; e.tail=e.tail||[]; const last=e.tail[e.tail.length-1]; if(!last || Math.hypot(e.x-last.x,e.y-last.y)>2.5*DPR){ e.tail.push({x:e.x,y:e.y}); if(e.tail.length>40) e.tail.shift(); } }
+    else if(e.type==='orbiter'){ e.angle=(e.angle||0)+0.0028*dt*ts; e.x=player.x+Math.cos(e.angle)*e.radius; e.y=player.y+Math.sin(e.angle)*e.radius; }
+    else if(e.type==='charger'){ if(e.phase==='aim'){ const dx=player.x-e.x,dy=player.y-e.y,l=Math.hypot(dx,dy)||1; e.x+=(dx/l)*e.speed*dt*ts; e.y+=(dy/l)*e.speed*dt*ts; e.wind-=dt*ts; if(e.wind<=0){ const dx2=player.x-e.x,dy2=player.y-e.y,L=Math.hypot(dx2,dy2)||1; e.vx=(dx2/L)*e.dashSpeed; e.vy=(dy2/L)*e.dashSpeed; e.phase='dash'; e.dashT=260; } } else { e.x+=e.vx*dt*ts; e.y+=e.vy*dt*ts; e.dashT-=dt*ts; if(e.dashT<=0){ e.phase='aim'; e.wind=380; } } }
+    else if(e.type==='shooter'){ const dx=player.x-e.x,dy=player.y-e.y,l=Math.hypot(dx,dy)||1; const nx=dx/l,ny=dy/l; let mx=0,my=0; const ideal=e.desired; const d=l;
+      if(d<ideal*0.9){ mx-=nx*e.speed*dt*ts; my-=ny*e.speed*dt*ts; }
+      else if(d>ideal*1.1){ mx+=nx*e.speed*dt*ts; my+=ny*e.speed*dt*ts; }
+      else { mx+=-ny*e.speed*0.6*dt*ts; my+=nx*e.speed*0.6*dt*ts; }
+      e.x+=mx; e.y+=my; e.fireCD-=dt*ts; if(e.fireCD<=0){ const sx=(dx/l)*2.6*DPR, sy=(dy/l)*2.6*DPR; state.enemyShots.push({x:e.x,y:e.y,vx:sx,vy:sy,r:3*DPR,life:1800}); e.fireCD=rand(700,1100); } }
+    if(Math.hypot(e.x-player.x,e.y-player.y) < (e.r+player.r)){
+      if(state.invuln<=0){ e.alive=false; addBurst(player.x,player.y,20); state.shake=8*DPR; state.mult=1; state.multTimer=0; state.geomCapReached=false; state.scorePulse=1; state.enemyShots.length=0; state.enemies.length=0; state.lives--; if(state.lives>0){ player.x=W/2; player.y=H/2; player.tx=player.x; player.ty=player.y; state.invuln=2500; addFloater(player.x,player.y,'-1 LIFE'); } else { onGameOver(); } }
+    }
+  }
+  state.enemies = state.enemies.filter(e=>e.alive);
+
+  for(const b of state.bullets){ b.px=b.x; b.py=b.y; b.x+=b.vx*ts; b.y+=b.vy*ts; b.life-=dt*ts; }
+  for(const b of state.bullets){
+    if(b.life<=0) continue;
+    for(const e of state.enemies){
+      if(!e.alive) continue;
+      const R = e.r + b.r + 1.5*DPR; const hit = ( segHitsCircle(b.px,b.py,b.x,b.y, e.x,e.y, R) || segHitsCircle(b.px,b.py,b.x,b.y, (e.px||e.x), (e.py||e.y), R) || segHitsCircle(b.px,b.py,b.x,b.y, ((e.x+(e.px||e.x))*0.5), ((e.y+(e.py||e.y))*0.5), R) );
+      if(hit){
+        e.alive=false; b.life=0;
+        const baseGain = 10;
+        state.score+=baseGain*state.mult; state.scorePulse=1;
+        const isBig=(e.type==='charger'||e.type==='shooter'||e.type==='orbiter');
+        addBurst(e.x,e.y,isBig?28:16); addFloater(e.x,e.y,'+'+(baseGain*state.mult));
+        state.shake+=isBig?6*DPR:3*DPR;
+        const roll=Math.random(); const allowGeom=!state.geomCapReached && state.mult<state.multCap; const geomCount=state.powerups.filter(p=>p.type==='geom').length;
+        if(allowGeom && geomCount<3 && roll<0.28){ spawnPowerup('geom',e.x,e.y);} else if(isBig){ if(roll < 0.06){ spawnPowerup('bomb',e.x,e.y);} else if(roll < 0.12){ spawnPowerup('shield',e.x,e.y);} else if(roll < 0.18){ spawnPowerup('spread',e.x,e.y);} else if(roll < 0.24){ spawnPowerup('haste',e.x,e.y);} } else { if(roll < 0.03){ spawnPowerup('spread',e.x,e.y);} }
+        if (Math.random() < (isBig?0.30:0.18)) dropCoin(e.x,e.y, isBig?2:1);
+        if(isBig) killImpact(e.x,e.y);
+        if (!state.bestPaceShown && (state.score > bestScore)){ state.bestPaceShown = true; showBadge('New High Score Pace!'); }
+        break;
+      }
+    }
+  }
+  state.bullets = state.bullets.filter(b=>b.life>0);
+
+  for(const s of state.enemyShots){ s.x+=s.vx*ts; s.y+=s.vy*ts; s.life-=dt*ts; }
+  for(const s of state.enemyShots){ if(Math.hypot(s.x-player.x,s.y-player.y)<s.r+player.r){ if(state.invuln<=0){ s.life=0; state.lives--; addBurst(player.x,player.y,18); state.shake=8*DPR; state.mult=1; state.multTimer=0; state.geomCapReached=false; state.scorePulse=1; state.enemyShots.length=0; state.enemies.length=0; if(state.lives>0){ player.x=W/2; player.y=H/2; player.tx=player.x; player.ty=player.y; state.invuln=2500; addFloater(player.x,player.y,'-1 LIFE'); } else { onGameOver(); } } else { s.life=0; } } }
+  state.enemyShots = state.enemyShots.filter(s=>s.life>0);
+
+  // coins
+  for (const c of (state.coins||[])){ coinTick(c,dt); }
+  state.coins = (state.coins||[]).filter(c=>{
+    if (c.life<=0) return false;
+    if (Math.hypot(c.x-player.x,c.y-player.y) < c.r+player.r){ collectCoin(c); return false; }
+    return true;
+  });
+
+  // powerups (original + pickup scoring + extra if redundant)
+  for(const p of state.powerups){ p.t+=dt*ts; p.y += Math.sin(p.t*0.003)*0.1*DPR; }
+  for(const p of state.powerups){
+    if(Math.hypot(p.x-player.x,p.y-player.y)<player.r+p.r){
+      let redundant=false, pts=0;
+      if(p.type==='geom'){ const before=state.mult; state.mult=Math.min(state.multCap,state.mult+1); if(state.mult>=state.multCap){ state.geomCapReached=true; } state.multTimer=6000; addFloater(p.x,p.y,'x'+state.mult); state.scorePulse=1; redundant = (before===state.multCap); pts= redundant?260:90; }
+      else if(p.type==='bomb'){ const before=state.bombs; state.bombs=Math.min(9,state.bombs+1); addFloater(p.x,p.y,'BOMB+'); redundant=(before===state.bombs); pts= redundant?320:120; }
+      else if(p.type==='shield'){ const before=state.invuln; state.invuln=Math.max(state.invuln,2500); addFloater(p.x,p.y,'SHIELD'); redundant=(before>0); pts= redundant?320:120; }
+      else if(p.type==='spread'){ const before=state.spreadLevel; state.spreadLevel=Math.min(2,state.spreadLevel+1); addFloater(p.x,p.y,'SPREAD'); redundant=(before===2); pts= redundant?300:110; }
+      else if(p.type==='haste'){ const before=state.hasteTimer; state.hasteTimer=Math.max(state.hasteTimer,6000); addFloater(p.x,p.y,'HASTE'); redundant=(before>0); pts= redundant?280:100; }
+      state.score += pts * state.mult;
+      if (redundant){ dropCoin(p.x,p.y,1); addFloater(p.x,p.y,'BONUS'); }
+      p.a=0;
+    }
+  }
+  state.powerups=state.powerups.filter(p=>p.a!==0);
+
+  for(const r of state.ripples){ r.r+=0.5*DPR*dt/16; r.a-=0.0025*dt; } state.ripples=state.ripples.filter(r=>r.a>0);
+  for(const p of state.particles){ p.x+=p.vx*ts; p.y+=p.vy*ts; p.a-=0.02*ts; p.vx*=0.99; p.vy*=0.99; } state.particles=state.particles.filter(p=>p.a>0);
+  for(const f of state.floaters){ f.y+=f.vy*ts; f.a-=0.01*ts; } state.floaters=state.floaters.filter(f=>f.a>0);
+
+  shoot(now); state.shake*=0.92;
+
+  // Milestones → award currency once each
+  for (const m of state.milestones){
+    if (!m.claimed && state.score >= m.score){ m.claimed = true; const grant = Math.floor(m.score/1000); state.runCurrency += grant; addFloater(W/2, H*0.3, 'Reward ¤ +'+grant); showBadge('Reward: '+m.score.toLocaleString()); }
+  }
+
+  if(state.spawned>=state.waveTarget && state.enemies.length===0){ nextWave(); }
+}
+
+// ===== Draw (your original, with coins + simple HUD currency/pb) =====
+function drawJoystick(){ const j=state.joy; if(!j || j.a<=0) return; const baseR=26*UIS*DPR; const knobR=10*UIS*DPR; const dx=j.x-j.ox, dy=j.y-j.oy; const len=Math.hypot(dx,dy); const cap=48*UIS*DPR; const nx=len>0?dx/len:0, ny=len>0?dy/len:0; const kx=j.ox + nx*Math.min(len,cap); const ky=j.oy + ny*Math.min(len,cap);
+  ctx.save(); ctx.globalAlpha=0.35*j.a; ctx.beginPath(); ctx.arc(j.ox,j.oy,baseR,0,Math.PI*2); ctx.fillStyle='#0e1a2c'; ctx.fill(); ctx.lineWidth=2*DPR; ctx.strokeStyle='rgba(124,195,255,0.6)'; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(j.ox,j.oy); ctx.lineTo(kx,ky); ctx.strokeStyle='rgba(124,195,255,0.45)'; ctx.lineWidth=3*DPR; ctx.stroke();
+  ctx.globalAlpha=0.8*j.a; ctx.beginPath(); ctx.arc(kx,ky,knobR,0,Math.PI*2); ctx.fillStyle='#7cc3ff'; ctx.shadowColor='#7cc3ff'; ctx.shadowBlur=8*DPR; ctx.fill(); ctx.restore(); }
+function draw(){
+  ctx.clearRect(0,0,W,H); drawBackground(); ctx.save(); if(state.shake>0){ ctx.translate((Math.random()*2-1)*state.shake, (Math.random()*2-1)*state.shake); }
+  ctx.globalCompositeOperation='lighter'; for(const t of state.trails){ ctx.globalAlpha=t.a; ctx.beginPath(); ctx.arc(t.x,t.y,t.r,0,Math.PI*2); ctx.fillStyle=player.color; ctx.fill(); } ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
+  for(const r of state.ripples){ ctx.beginPath(); ctx.arc(r.x,r.y,r.r,0,Math.PI*2); ctx.strokeStyle=`rgba(255,255,255,${Math.max(0,r.a)})`; ctx.lineWidth=2*DPR; ctx.stroke(); }
+  ctx.globalCompositeOperation='lighter'; for(const p of state.particles){ ctx.globalAlpha=p.a; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2); ctx.fillStyle=p.color||'#6bbcff'; ctx.fill(); } ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
+
+  for(const e of state.enemies){ if(e.type==='weaver' && e.tail){ ctx.save(); ctx.globalCompositeOperation='lighter'; ctx.shadowColor='#ff7ad1'; ctx.shadowBlur=10*DPR; for(let i=0;i<e.tail.length;i++){ const t=e.tail[i]; const a=i/(e.tail.length-1||1); const rSeg = (e.r*0.35) + (e.r*0.95)*a; ctx.globalAlpha=0.06 + 0.6*a; ctx.beginPath(); ctx.arc(t.x,t.y,rSeg,0,Math.PI*2); ctx.fillStyle='#ff7ad1'; ctx.fill(); } ctx.restore(); } }
+  for(const e of state.enemies){ ctx.save(); ctx.shadowColor='#b06bff'; ctx.shadowBlur=12*DPR; let color='#7a4cff'; if(e.type==='weaver') color='#ff7ad1'; else if(e.type==='orbiter') color='#7affd1'; else if(e.type==='charger') color='#ff6b6b'; else if(e.type==='shooter') color='#6bffb0'; ctx.fillStyle=color; ctx.beginPath(); ctx.arc(e.x,e.y,e.r,0,Math.PI*2); ctx.fill(); ctx.shadowBlur=0; ctx.strokeStyle='rgba(255,255,255,0.12)'; ctx.lineWidth=2*DPR; ctx.stroke(); ctx.restore(); }
+  ctx.globalCompositeOperation='lighter'; for(const s of state.enemyShots){ ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2); ctx.fillStyle='#ff9b9b'; ctx.fill(); } ctx.globalCompositeOperation='source-over';
+  for(const p of state.powerups){ const pulse=(Math.sin(p.t*0.01)+1)*0.5; ctx.save();
+    if(p.type==='geom'){ ctx.globalCompositeOperation='lighter'; ctx.translate(p.x,p.y); ctx.rotate(p.t*0.004); const r=p.r*(0.9+0.2*pulse); ctx.beginPath(); for(let i=0;i<6;i++){ const a=-Math.PI/2 + i*Math.PI/3; const xx=Math.cos(a)*r, yy=Math.sin(a)*r; i?ctx.lineTo(xx,yy):ctx.moveTo(xx,yy);} ctx.closePath(); ctx.strokeStyle='#ffd866'; ctx.lineWidth=3*DPR; ctx.stroke(); ctx.globalCompositeOperation='source-over'; }
+    else if(p.type==='bomb'){ ctx.translate(p.x,p.y); ctx.rotate(p.t*0.005); ctx.beginPath(); ctx.moveTo(0,-p.r); ctx.lineTo(p.r,0); ctx.lineTo(0,p.r); ctx.lineTo(-p.r,0); ctx.closePath(); ctx.fillStyle='#ffae6b'; ctx.fill(); }
+    else if(p.type==='shield'){ ctx.beginPath(); ctx.arc(p.x,p.y,p.r*(0.9+0.2*pulse),0,Math.PI*2); ctx.strokeStyle='#6bffea'; ctx.lineWidth=3*DPR; ctx.stroke(); }
+    else if(p.type==='spread'){ ctx.globalCompositeOperation='lighter'; drawStar(p.x,p.y,5,p.r*1.1,p.r*0.5,p.t*0.004); ctx.fillStyle='#ffd2ff'; ctx.shadowColor='#ff8cff'; ctx.shadowBlur=12*DPR; ctx.fill(); ctx.shadowBlur=0; ctx.globalCompositeOperation='source-over'; }
+    else if(p.type==='haste'){ ctx.globalCompositeOperation='lighter'; ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.t*0.006); ctx.beginPath(); ctx.moveTo(-0.2*p.r, -0.5*p.r); ctx.lineTo(0.18*p.r, -0.1*p.r); ctx.lineTo(-0.05*p.r, -0.1*p.r); ctx.lineTo(0.25*p.r, 0.5*p.r); ctx.lineTo(-0.25*p.r, 0.1*p.r); ctx.lineTo(0, 0.1*p.r); ctx.closePath(); ctx.fillStyle='#7cc3ff'; ctx.shadowColor='#7cc3ff'; ctx.shadowBlur=12*DPR; ctx.fill(); ctx.restore(); ctx.globalCompositeOperation='source-over'; }
+    ctx.restore(); }
+  ctx.globalCompositeOperation='lighter'; for(const b of state.bullets){ ctx.beginPath(); ctx.moveTo(b.px,b.py); ctx.lineTo(b.x,b.y); ctx.strokeStyle='#9be0ff'; ctx.lineWidth=2*DPR; ctx.stroke(); ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,Math.PI*2); ctx.fillStyle='#e6f9ff'; ctx.fill(); } ctx.globalCompositeOperation='source-over';
+  ctx.save(); ctx.shadowColor=player.color; ctx.shadowBlur=14*DPR; ctx.fillStyle=player.color; ctx.beginPath(); ctx.arc(player.x,player.y,player.r,0,Math.PI*2); ctx.fill(); ctx.shadowBlur=0; ctx.strokeStyle='rgba(255,255,255,0.15)'; ctx.lineWidth=2*DPR; ctx.stroke(); if(state.invuln>0){ const pulse = (Math.sin(state.time*0.01)+1)*0.5; ctx.save(); ctx.beginPath(); ctx.arc(player.x,player.y,player.r+(5+3*pulse)*DPR,0,Math.PI*2); ctx.strokeStyle='rgba(107,255,234,0.9)'; ctx.lineWidth=(3+2*pulse)*DPR; ctx.shadowColor='#6bffea'; ctx.shadowBlur=12*DPR; ctx.stroke(); ctx.restore(); } ctx.restore();
+
+  // coins
+  for (const c of (state.coins||[])){
+    const a = Math.max(0.3, c.life/10000);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = c.color; ctx.beginPath(); ctx.arc(c.x,c.y,c.r,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#0b1322'; ctx.font = (12*DPR)+'px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(c.glyph, c.x, c.y+0.5*DPR);
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.fillStyle='#fff'; ctx.textAlign='center'; for(const f of state.floaters){ const fs=(12*UIS*DPR + (1-f.a)*8*DPR); ctx.font=`${fs}px system-ui`; ctx.globalAlpha=f.a; ctx.fillText(f.text,f.x,f.y); } ctx.globalAlpha=1;
+  drawJoystick();
+
+  // Score (original style) + small currency HUD
+  const scoreColor = state.mult>=3 ? '#ffd866' : (state.mult===2 ? '#b0ff9b' : '#e6f0ff');
+  const baseFont = 26*UIS*DPR;
+  const multBoost = Math.max(0, state.mult-1);
+  const pulseScale = 1 + 0.12*state.scorePulse;
+  const multScale = 1 + 0.22*multBoost;
+  const t = state.time*0.02; const dx = Math.sin(t*7) * 0; const dy = Math.cos(t*9) * 0;
+  ctx.save(); ctx.translate(W/2 + dx, Math.max(14*UIS*DPR, 10*DPR) + dy);
+  ctx.scale(pulseScale*multScale, pulseScale*multScale);
+  ctx.font = `${baseFont}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.fillStyle = scoreColor; ctx.shadowColor = scoreColor; ctx.shadowBlur = (12 + 12*multBoost) * DPR;
+  ctx.fillText(Math.round(state.displayScore).toLocaleString(), 0, 0);
+  ctx.restore();
+
+  // Wave/lives + currency
+  const lifeX=W-16*DPR, lifeY=18*UIS*DPR; ctx.save(); ctx.textAlign='right'; for(let i=0;i<state.lives;i++){ ctx.beginPath(); ctx.arc(lifeX-i*18*DPR, lifeY, 6*DPR, 0, Math.PI*2); ctx.fillStyle='#ff6b6b'; ctx.fill(); } ctx.restore();
+  ctx.fillStyle='rgba(230,240,255,0.85)'; ctx.font=`${12*UIS*DPR}px system-ui`; ctx.textAlign='left';
+  ctx.fillText(`Wave ${state.wave}  x${state.mult}  • Bombs:${state.bombs}  • Spread:${state.spreadLevel}  • Haste:${state.hasteTimer>0?Math.ceil(state.hasteTimer/1000)+'s':'-'}  • ¤ ${state.runCurrency}`, 10*DPR, H-12*UIS*DPR);
+  if(state.invuln>0){ ctx.fillText(`Shield ${Math.ceil(state.invuln/1000)}s`, 10*DPR, H-28*UIS*DPR); }
+
+  if(state.banner.t>0){ state.banner.t-=16; const a=Math.max(0,Math.min(1,state.banner.t/1400)); ctx.globalAlpha=a; ctx.font=`${28*UIS*DPR}px system-ui`; ctx.textAlign='center'; ctx.fillText(state.banner.text, W/2, H/2); ctx.globalAlpha=1; }
+  if(state.gameOver){ ctx.font=`${16*UIS*DPR}px system-ui`; ctx.textAlign='center'; ctx.fillStyle='rgba(230,240,255,0.9)'; ctx.fillText('Tap to restart', W/2, H/2 + 28*UIS*DPR); }
+
+    // death fade overlay
+  if (state.deathFX>0){ const a=Math.min(0.6, state.deathFX*0.6); ctx.save(); ctx.globalAlpha=a; ctx.fillStyle='#06080f'; ctx.fillRect(0,0,W,H); ctx.restore(); }
+
+  ctx.restore();
+
+  // Badge rendering
+  // (badge DOM is used)
+}
+
+// ===== End-screen & PB save =====
+
+
+
+function onGameOver(){
+  state.gameOver = true;
+  try{ dropBanner && dropBanner('GAME OVER'); }catch(_){}
+  const isPB = state.score > (typeof bestScore==='number'?bestScore:0);
+  const now = performance.now();
+  state.stats = state.stats||{};
+  state.stats.runTime = (state.stats.runTime||0) + Math.max(0, now - (state.stats.waveStartTime||now));
+  if (isPB){
+    bestScore = Math.floor(state.score);
+    try{ localStorage.setItem('zt_best', String(bestScore)); }catch(_){}
+  }
+  try{ accountCurrency = (accountCurrency||0) + (state.runCurrency||0); localStorage.setItem('zt_cur', String(accountCurrency)); }catch(_){}
+  try{ const map={}; (state.milestones||[]).forEach(m=> map[m.score]=!!m.claimed ); (typeof storageJSON==='function') ? storageJSON('zt_milestones', map) : localStorage.setItem('zt_milestones', JSON.stringify(map)); }catch(_){}
+
+  let ov = document.getElementById('endscreen'); if(ov) ov.remove();
+  ov = document.createElement('div'); ov.id='endscreen'; ov.className='endscreen';
+  const timeSec = Math.round((state.stats.runTime||0)/1000);
+  ov.innerHTML = `
+    <h2>${isPB ? 'New Personal Best!' : 'Run Over'}</h2>
+    <div style="opacity:.9;margin-bottom:6px">Score: <b>${Math.floor(state.score).toLocaleString()}</b> &nbsp; <span style="opacity:.75">Best: ${bestScore.toLocaleString()}</span></div>
+    <div style="opacity:.85;margin-bottom:8px">Waves: <b>${(state.wave||1)-1}</b> &nbsp; Kills: <b>${state.stats.kills||0}</b> &nbsp; Max Multi: <b>${state.stats.maxMulti||1}</b> &nbsp; Time: <b>${timeSec}s</b></div>
+    <div style="opacity:.85;margin-bottom:10px">Coins this run: <b>${state.runCurrency||0}</b> (Total: <b>${accountCurrency||0}</b>)</div>
+    <div class="rowbtns">
+      <button class="btn" id="btnRestart">Tap to Restart</button>
+      <button class="btn" id="btnRevive">Revive (-7 ¤)</button>
+      <button class="btn" id="btnShare">Share Score</button>
+      <button class="btn" id="btnStore">Store</button>
+      <button class="btn" id="btnBoard">Leaderboard</button>
+      <button class="btn" id="btnOptions">Options</button>
+    </div>`;
+  document.body.appendChild(ov);
+  document.getElementById('btnRestart')?.addEventListener('click', ()=>{ try{ restartRun(); }catch(e){ location.reload(); } });
+  document.getElementById('btnRevive')?.addEventListener('click', ()=>{ try{ (typeof tryRevive==='function') ? tryRevive(7) : showToast && showToast('Revive unavailable'); }catch(_){} });
+  document.getElementById('btnShare')?.addEventListener('click', async ()=>{
+    try{ const text = `I scored ${Math.floor(state.score).toLocaleString()} in Spacev3!`; if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); showToast && showToast('Copied score'); } }catch(_){}
+  });
+  document.getElementById('btnStore')?.addEventListener('click', ()=>{ try{ openStore && openStore(); }catch(_){} });
+  document.getElementById('btnBoard')?.addEventListener('click', ()=>{ try{ showToast && showToast('Leaderboard (future)'); }catch(_){}});
+  document.getElementById('btnOptions')?.addEventListener('click', ()=>{ try{ openModal && openModal('#modalOptions'); }catch(_){} });
+}
+
+// ===== Boot =====
+function boot(){
+  // Setup start overlay to remove on first tap
+  startOverlay.addEventListener('pointerdown', ()=>{ state.started=true; startOverlay.remove(); }, {once:true});
+  resize();
+  Object.assign(state, { time:0, shake:0, hitstop:0, score:0, displayScore:0, scorePulse:0, lives:3, wave:1, gameOver:false, paused:false, lastSpawn:0, spawnDelay:650, waveTarget:12, spawned:0, lastShot:0, shootDelay:380, bombs:1, invuln:0, spreadLevel:0, hasteTimer:0, mult:1, multTimer:0, geomCapReached:false, banner:{text:'',t:0}, joy:{active:false,ox:0,oy:0,x:0,y:0,a:0,t:0}, cometTimer: Math.random()*8000+8000, bgPulse:0, coins:[], runCurrency:0, waveStartLives:3, bestPaceShown:false });
+  state.enemies.length=0; state.bullets.length=0; state.enemyShots.length=0; state.trails.length=0; state.floaters.length=0; state.ripples.length=0; state.particles.length=0; state.powerups.length=0; state.comets.length=0;
+  player.r=16*DPR; player.speed=0.38*DPR; player.x=W/2; player.y=H/2; player.tx=player.x; player.ty=player.y;
+  dropBanner('Wave 1'); spawnEnemy(); spawnEnemy();
+  let last=performance.now();
+  function loop(now){ try{ requestAnimationFrame(loop); const dt=Math.min(50, now-last); last=now; update(dt,now); draw(); }catch(err){ showError(err); } }
+  requestAnimationFrame(loop);
+}
+boot();
+</script>
+
+<script>
+// Options modal wiring
+function openModal(sel){ document.querySelector(sel).classList.add('show'); state.paused=true; }
+function closeModal(sel){ document.querySelector(sel).classList.remove('show'); state.paused=false; }
+document.querySelectorAll('.close').forEach(btn=>btn.addEventListener('click', ()=>closeModal(btn.getAttribute('data-close'))));
+
+// Start overlay: begin game on tap
+document.getElementById('start').addEventListener('pointerdown', ()=>{}, {once:true});
+</script>
+<script></script>
+
+<script>
+(function(){
+  function startRunOnce(){
+    if (window.__runStarted) return;
+    window.__runStarted = true;
+    document.getElementById('start')?.remove();
+    document.getElementById('startBig')?.classList.add('hidden');
+    document.getElementById('prebar')?.classList.add('hidden');
+  }
+  ['pointerdown','touchstart','click','keydown','mousedown'].forEach(evt=>{
+    document.addEventListener(evt, startRunOnce, {once:true,capture:true});
+  });
+  document.getElementById('btnStartRun')?.addEventListener('click', startRunOnce, {once:true});
+  document.getElementById('game')?.addEventListener('pointerdown', startRunOnce, {once:true,capture:true});
+})();
+</script>
+
+</body>
+</html>
